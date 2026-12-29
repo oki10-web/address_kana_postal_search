@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2457d6">
+<title>住所・カナ・郵便番号検索</title>
+<style>
+:root{--blue:#2457d6;--ink:#172033;--muted:#687386;--line:#e4e9f2;--bg:#f4f7fc;--white:#fff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif}
+header{background:linear-gradient(135deg,#214fc5,#3979ed);color:white;padding:30px 18px 48px}
+.head{max-width:760px;margin:auto}
+.kicker{font-size:12px;letter-spacing:.12em;opacity:.85;font-weight:700}
+h1{font-size:25px;margin:8px 0 7px}
+header p{margin:0;color:#e7eeff;font-size:13px}
+main{max-width:760px;margin:-27px auto 40px;padding:0 14px}
+.panel{background:white;border-radius:18px;padding:19px;box-shadow:0 10px 35px #183b7512}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:20px}
+.tab{border:1px solid var(--line);border-radius:11px;background:#fff;color:#536078;padding:12px 5px;font-weight:700;font-size:13px;cursor:pointer}
+.tab.active{background:#edf3ff;border-color:#b8ccff;color:var(--blue)}
+.field-label{display:block;font-size:14px;font-weight:700;margin-bottom:9px}
+.inputrow{display:flex;gap:8px}
+input{width:100%;min-width:0;border:1px solid #d8dfeb;border-radius:11px;padding:14px 13px;font-size:16px;outline:none;background:#fff;color:var(--ink)}
+input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #2457d61a}
+.search{border:0;border-radius:11px;background:var(--blue);color:white;font-weight:700;font-size:14px;padding:0 20px;cursor:pointer;white-space:nowrap}
+.hint{font-size:12px;color:var(--muted);margin:9px 0 0;line-height:1.6}
+.status{font-size:13px;color:var(--muted);padding:16px 2px 2px;min-height:35px}
+.results{display:grid;gap:10px;margin-top:6px}
+.result{border:1px solid var(--line);border-radius:13px;padding:14px;background:#fff}
+.result-top{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:7px}
+.zip{font-size:19px;font-weight:800;letter-spacing:.04em;color:var(--blue)}
+.copy{border:1px solid #dce4f2;background:#f8faff;border-radius:8px;padding:7px 10px;color:#36528a;font-size:12px;font-weight:700;cursor:pointer}
+.address{font-size:14px;line-height:1.65;font-weight:600}
+.detail{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.5}
+.note{margin:18px 2px 0;color:#7a8495;font-size:11px;line-height:1.65}
+.hidden{display:none}
+@media(max-width:430px){h1{font-size:22px}.panel{padding:15px}.search{padding:0 15px}.tab{font-size:12px}}
+</style>
+</head>
+<body>
+<header><div class="head">
+<div class="kicker">JAPAN POSTAL CODE TOOL</div>
+<h1>住所・カナ・郵便番号検索</h1>
+<p>住所からも、読み方からも、郵便番号からも。まとめて検索。</p>
+</div></header>
+<main><section class="panel">
+<div class="tabs" role="tablist" aria-label="検索方法">
+<button class="tab active" data-mode="address" role="tab" aria-selected="true">住所検索</button>
+<button class="tab" data-mode="kana" role="tab" aria-selected="false">カナ検索</button>
+<button class="tab" data-mode="zip" role="tab" aria-selected="false">郵便番号検索</button>
+</div>
+<form id="searchForm">
+<label class="field-label" id="fieldLabel" for="query">住所・地名を入力</label>
+<div class="inputrow">
+<input id="query" type="search" autocomplete="off" placeholder="例：東京都千代田区 / 千代田" required>
+<button class="search" type="submit">検索する</button>
+</div>
+<p class="hint" id="hint">住所の一部でも検索できます。例：渋谷区、札幌、祇園</p>
+</form>
+<div id="status" class="status" aria-live="polite">検索したい内容を入力してください。</div>
+<div id="results" class="results"></div>
+</section>
+<p class="note">検索データは外部の郵便番号検索サービスを利用しています。通信環境によっては検索に時間がかかる場合があります。郵便番号・住所の最終確認は日本郵便の公式情報をご利用ください。</p>
+</main>
+<script>
+(() => {
+  const API = "https://tools.softark.net/zipdata/api/search";
+  const tabs = [...document.querySelectorAll(".tab")];
+  const input = document.getElementById("query");
+  const label = document.getElementById("fieldLabel");
+  const hint = document.getElementById("hint");
+  const status = document.getElementById("status");
+  const results = document.getElementById("results");
+  const form = document.getElementById("searchForm");
+  let mode = "address";
+  let requestNo = 0;
+
+  const settings = {
+    address: {label:"住所・地名を入力", placeholder:"例：東京都千代田区 / 千代田", hint:"住所の一部でも検索できます。例：渋谷区、札幌、祇園"},
+    kana: {label:"住所のカナ・読み方を入力", placeholder:"例：トウキョウト / とうきょう", hint:"ひらがな・カタカナ・半角カナに対応。例：しぶや、シブヤ"},
+    zip: {label:"郵便番号を入力", placeholder:"例：1000001 または 100-0001", hint:"郵便番号は3桁以上入力してください。ハイフンの有無は問いません。"}
+  };
+
+  tabs.forEach(tab => tab.addEventListener("click", () => {
+    mode = tab.dataset.mode;
+    tabs.forEach(t => {
+      const active = t === tab;
+      t.classList.toggle("active", active);
+      t.setAttribute("aria-selected", String(active));
+    });
+    label.textContent = settings[mode].label;
+    input.placeholder = settings[mode].placeholder;
+    hint.textContent = settings[mode].hint;
+    input.value = "";
+    results.replaceChildren();
+    status.textContent = "検索したい内容を入力してください。";
+    input.focus();
+  }));
+
+  function escapeText(value) {
+    return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+
+  function search(term, current) {
+    return new Promise((resolve, reject) => {
+      const callback = "postalSearchCallback_" + current;
+      const script = document.createElement("script");
+      let finished = false;
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try { delete window[callback]; } catch (_) { window[callback] = undefined; }
+        clearTimeout(timer);
+      };
+      const timer = setTimeout(() => {
+        if (finished) return;
+        finished = true; cleanup();
+        reject(new Error("検索がタイムアウトしました。時間をおいて再度お試しください。"));
+      }, 15000);
+      window[callback] = data => {
+        if (finished) return;
+        finished = true; cleanup(); resolve(data);
+      };
+      const params = new URLSearchParams({
+        callback, mode: mode === "zip" ? "0" : "1",
+        term: mode === "zip" ? term.replace(/[^0-9]/g, "") : term,
+        max_rows: "100", biz_mode: "0", sort: "0"
+      });
+      script.onerror = () => {
+        if (finished) return;
+        finished = true; cleanup();
+        reject(new Error("検索サービスに接続できませんでした。通信環境を確認してください。"));
+      };
+      script.src = API + "?" + params.toString();
+      document.head.appendChild(script);
+    });
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const term = input.value.trim();
+    if (!term) return;
+    if (mode === "zip" && term.replace(/[^0-9]/g, "").length < 3) {
+      status.textContent = "郵便番号は3桁以上入力してください。"; return;
+    }
+    if (mode !== "zip" && term.length < 2) {
+      status.textContent = "2文字以上入力してください。"; return;
+    }
+    const current = ++requestNo;
+    results.replaceChildren();
+    status.textContent = "検索しています…";
+    try {
+      const data = await search(term, current);
+      if (current !== requestNo) return;
+      const rows = Array.isArray(data) ? data : (data?.results || data?.data || []);
+      if (!rows.length) {
+        status.textContent = "該当する住所が見つかりませんでした。入力内容を変えてお試しください。";
+        return;
+      }
+      status.textContent = rows.length + "件見つかりました。";
+      rows.forEach(item => {
+        const zip = item.zip_code || item.zipcode || "";
+        const address = [item.pref, item.town, item.block].filter(Boolean).join("");
+        const extra = item.street || "";
+        const card = document.createElement("article");
+        card.className = "result";
+        card.innerHTML = `
+          <div class="result-top">
+            <div class="zip">〒${escapeText(zip)}</div>
+            <button class="copy" type="button">住所をコピー</button>
+          </div>
+          <div class="address">${escapeText(address || item.address || "住所情報なし")}</div>
+          ${extra ? `<div class="detail">${escapeText(extra)}</div>` : ""}
+          ${item.biz_name ? `<div class="detail">${escapeText(item.biz_name)}</div>` : ""}
+        `;
+        card.querySelector(".copy").addEventListener("click", async () => {
+          const text = `〒${zip}\n${address}${extra ? " " + extra : ""}`;
+          try {
+            await navigator.clipboard.writeText(text);
+            card.querySelector(".copy").textContent = "コピーしました";
+          } catch (_) {
+            const temp = document.createElement("textarea");
+            temp.value = text; document.body.appendChild(temp); temp.select();
+            document.execCommand("copy"); temp.remove();
+            card.querySelector(".copy").textContent = "コピーしました";
+          }
+        });
+        results.appendChild(card);
+      });
+    } catch (error) {
+      if (current !== requestNo) return;
+      status.textContent = error.message || "検索中にエラーが発生しました。";
+    }
+  });
+})();
+</script>
+</body>
+</html>
